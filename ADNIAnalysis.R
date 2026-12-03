@@ -567,8 +567,13 @@ message("Figure 3 Generated.")
 # FIGURE 4
 # ==============================================================================
 
+# Extract scanner manufacturer
+brand <- toupper(sub("_.*", "", as.character(df_harm[[batch_col]])))
+
 # Targets
-targets <- c("baselineAge", "All_Subjects_CDR_07Aug2025__CDRSB", "SEX", "DIAGNOSIS", "Siemens")
+targets <- c("baselineAge", "All_Subjects_CDR_07Aug2025__CDRSB",
+             "SEX", "DIAGNOSIS", "All_Subjects_ADAS_07Aug2025__TOTAL13",
+             "Siemens", "GE", "Philips")
 
 # Clean target data
 get_target_data <- function(df, tg) {
@@ -579,8 +584,9 @@ get_target_data <- function(df, tg) {
     y <- factor(ifelse(y == "AD", "AD", "nonAD"), levels = c("nonAD", "AD"))
   }
   
-  if (tg == "Siemens") {
-    y <- factor(y, levels = c("Other", "Siemens"))
+  # Binarise manufacturer
+  if (tg %in% c("Siemens", "GE", "Philips")) {
+    y <- factor(ifelse(brand == toupper(tg), tg, "Other"), levels = c("Other", tg))
   }
   
   return(y)
@@ -611,8 +617,8 @@ for (set_name in names(harm_datasets)) {
         # Handle specific reference levels
         if (tg == "DIAGNOSIS") {
           val <- compute_cohen_d(x, y, level0 = "nonAD", level1 = "AD")
-        } else if (tg == "Siemens") {
-          val <- compute_cohen_d(x, y, level0 = "Other", level1 = "Siemens")
+        } else if (tg %in% c("Siemens", "GE", "Philips")) {
+          val <- compute_cohen_d(x, y, level0 = "Other", level1 = tg)
         } else if (tg == "SEX") {
           val <- compute_cohen_d(x, y, level0 = "F", level1 = "M")
         }
@@ -640,6 +646,7 @@ es_df <- bind_rows(effect_rows) %>%
   mutate(
     target = case_when(
       target == "All_Subjects_CDR_07Aug2025__CDRSB" ~ "CDR-SB",
+      target == "All_Subjects_ADAS_07Aug2025__TOTAL13" ~ "TOTAL13",
       target == "baselineAge" ~ "Baseline Age",
       target == "DIAGNOSIS"   ~ "Diagnosis",
       target == "SEX"         ~ "Sex",
@@ -649,12 +656,33 @@ es_df <- bind_rows(effect_rows) %>%
                      labels = c("Raw", "Core", "Greedy", "Core + Greedy", "All"))
   )
 
+# Set panel order
+es_df <- es_df %>%
+  mutate(target = factor(target, levels = c(
+    "Baseline Age", "CDR-SB",
+    "Diagnosis", "Sex",
+    "TOTAL13", "Siemens",
+    "GE", "Philips"
+  )))
+
 median_summary <- es_df %>%
   group_by(target, dataset) %>%
   summarize(median_effect = median(effect_size, na.rm = TRUE), .groups = "drop") %>%
   pivot_wider(names_from = dataset, values_from = median_effect)
 
 print(median_summary)
+
+# Summarise manufacturer effect sizes
+manufacturer_summary <- es_df %>%
+  filter(target %in% c("Siemens", "GE", "Philips")) %>%
+  group_by(target, dataset) %>%
+  summarise(
+    median_d = median(effect_size),
+    median_abs_d = median(abs(effect_size)),
+    .groups = "drop"
+  )
+
+print(manufacturer_summary, n = Inf)
 
 level_order <- c("Raw", "Core", "Greedy", "Core + Greedy", "All")
 es_df <- es_df %>% mutate(dataset = factor(dataset, levels = level_order))
@@ -681,8 +709,8 @@ p_es <- ggplot(es_df, aes(x = dataset, y = effect_size, fill = dataset)) +
     panel.background = element_rect(fill = "white", color = NA)
   )
 
-ggsave("Figure_4.pdf", p_es, width = 8, height = 10)
-ggsave("Figure_4.png", p_es, width = 8, height = 10, dpi = 300)
+ggsave("Figure_4.pdf", p_es, width = 7.5, height = 10)
+ggsave("Figure_4.png", p_es, width = 7.5, height = 10, dpi = 300)
 message("Figure 4 Generated.")
 
 # ==============================================================================
